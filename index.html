@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Interactive Shiba Inu AR</title>
+  <script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+  <script src="https://raw.githack.com/fcor/arjs-gestures/master/dist/gestures.js"></script>
+
+  <script>
+    AFRAME.registerComponent('shiba-controller', {
+      init: function() {
+        this.isInteracting = false;
+        this.mixer = null;
+        this.actions = {};
+        this.activeAction = null;
+        this.model = null;
+        this.interactTimeout = null;
+
+        // Daftar animasi: normal dan interaksi
+        this.normalAction = 'standing_skeletal.3';  // animasi default normal
+        this.idleActions = ['standing_skeletal.3', 'sitting_skeletal.3'];
+        this.interactActions = ['standing_skeletal.3', 'sitting_skeletal.3', 'shake_skeletal.3', 'rollover_skeletal.3', 'play_dead_skeletal.3'];
+
+        this.el.addEventListener('model-loaded', () => {
+          const object3D = this.el.getObject3D('mesh');
+          if (!object3D) return;
+          this.model = object3D;
+          this.mixer = new THREE.AnimationMixer(object3D);
+
+          object3D.animations.forEach(clip => {
+            this.actions[clip.name.toLowerCase()] = this.mixer.clipAction(clip);
+          });
+
+          this.playNormalAnimationCycle();
+        });
+
+        // Deteksi sentuh dan raycast ke model
+        this.el.sceneEl.canvas.addEventListener('touchstart', (e) => {
+          let touch = e.touches[0];
+          let mouse = new THREE.Vector2(
+            (touch.clientX / window.innerWidth) * 2 - 1,
+            -(touch.clientY / window.innerHeight) * 2 + 1
+          );
+
+          let camera = this.el.sceneEl.camera;
+          let raycaster = new THREE.Raycaster();
+          raycaster.setFromCamera(mouse, camera);
+
+          const intersects = raycaster.intersectObject(this.model, true);
+          if (intersects.length > 0) {
+            this.playRandomInteraction();
+          }
+        });
+      },
+
+      playAction: function(name) {
+        if(this.activeAction) this.activeAction.stop();
+        let action = this.actions[name];
+        if(action) {
+          action.reset().play();
+          this.activeAction = action;
+        }
+      },
+
+      playNormalAnimationCycle: function() {
+        if (this.interactTimeout) clearTimeout(this.interactTimeout);
+        // Pilih animasi idle secara random dari idleActions
+        const randomIdle = this.idleActions[Math.floor(Math.random() * this.idleActions.length)];
+        this.playAction(randomIdle);
+        // Ulangi cycle setiap 6 detik
+        this.idleCycleTimeout = setTimeout(() => {
+          if(!this.isInteracting) this.playNormalAnimationCycle();
+        }, 6000);
+      },
+
+      playRandomInteraction: function() {
+        if(this.isInteracting) return;
+        this.isInteracting = true;
+
+        if(this.idleCycleTimeout) clearTimeout(this.idleCycleTimeout);
+        if(this.interactTimeout) clearTimeout(this.interactTimeout);
+
+        let actionName = this.interactActions[Math.floor(Math.random() * this.interactActions.length)];
+        this.playAction(actionName);
+
+        this.interactTimeout = setTimeout(() => {
+          this.isInteracting = false;
+          this.playNormalAnimationCycle();
+        }, 4000); // kembali ke normal setelah 4 detik
+      },
+
+      tick: function(time, delta) {
+        if(this.mixer) this.mixer.update(delta / 1000);
+      }
+    });
+  </script>
+</head>
+
+<body style="margin:0; overflow:hidden;">
+  <a-scene
+    embedded
+    arjs="trackingMethod: best; sourceType: webcam; debugUIEnabled: false;"
+    renderer="logarithmicDepthBuffer: true;"
+    vr-mode-ui="enabled: false"
+    gesture-detector
+  >
+    <a-assets>
+      <a-asset-item id="shibaModel" src="./shiba_inu_texture_updated.glb"></a-asset-item>
+    </a-assets>
+
+    <a-marker preset="hiro">
+      <a-entity
+        gltf-model="#shibaModel"
+        scale="0.25 0.25 0.25"
+        position="0 0 0"
+        rotation="0 180 0"
+        gesture-handler="rotationFactor: 6; minScale: 0.05; maxScale: 8;"
+        shiba-controller
+        class="clickable"
+      ></a-entity>
+    </a-marker>
+
+    <a-entity camera></a-entity>
+  </a-scene>
+</body>
+</html>
